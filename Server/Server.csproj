@@ -12,6 +12,7 @@
     </ItemGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\Middleware.StaticContent\Middleware.StaticContent.csproj" />
       <ProjectReference Include="..\SDK\SDK.csproj" />
     </ItemGroup>
 </Project>

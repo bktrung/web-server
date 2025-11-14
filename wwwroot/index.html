@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mini .NET Web Server</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+</head>
+<body style="font-family: Arial, sans-serif; margin: 0; padding: 0; background: #0f172a; color: #e5e7eb;">
+  <header style="padding: 24px 16px; text-align: center; border-bottom: 1px solid #1f2937;">
+    <h1 style="margin: 0; font-size: 28px;">Mini .NET Web Server</h1>
+    <p style="margin: 8px 0 0; font-size: 14px; color: #9ca3af;">
+      Lightweight, fast, and perfect for learning & side projects.
+    </p>
+  </header>
+
+  <main style="max-width: 800px; margin: 32px auto; padding: 0 16px;">
+    <section style="margin-bottom: 24px;">
+      <h2 style="font-size: 20px; margin-bottom: 8px;">What is this?</h2>
+      <p style="margin: 0; line-height: 1.6;">
+        This is a mini web server built with <strong>.NET</strong>.  
+        It’s designed to be simple, minimal, and easy to extend.
+      </p>
+    </section>
+
+    <section style="margin-bottom: 24px;">
+      <h2 style="font-size: 20px; margin-bottom: 8px;">Features</h2>
+      <ul style="margin: 0 0 0 18px; padding: 0; line-height: 1.6;">
+        <li>Fast startup and low memory usage</li>
+        <li>Basic routing and static file serving</li>
+        <li>Perfect for APIs, small tools, and demos</li>
+      </ul>
+    </section>
+
+    <section style="margin-bottom: 24px;">
+      <h2 style="font-size: 20px; margin-bottom: 8px;">How to run</h2>
+      <ol style="margin: 0 0 0 18px; padding: 0; line-height: 1.6;">
+        <li>Install .NET SDK</li>
+        <li>Build the project: <code>dotnet build</code></li>
+        <li>Run the server: <code>dotnet run</code></li>
+        <li>Open <code>http://localhost:5000</code> in your browser</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2 style="font-size: 20px; margin-bottom: 8px;">Status</h2>
+      <p style="margin: 0; line-height: 1.6;">
+        Server: <strong style="color:#22c55e;">Online</strong><br />
+        Environment: <strong>Development</strong>
+      </p>
+    </section>
+  </main>
+
+  <footer style="text-align: center; padding: 16px; border-top: 1px solid #1f2937; font-size: 12px; color: #6b7280;">
+    &copy; <span id="year"></span> Mini .NET Web Server
+  </footer>
+
+  <script>
+    document.getElementById("year").textContent = new Date().getFullYear();
+  </script>
+</body>
+</html>
+

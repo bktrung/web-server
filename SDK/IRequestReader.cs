@@ -1,6 +1,4 @@
-using SDK;
-
-namespace Server.RequestReader;
+namespace SDK;
 
 public interface IRequestReader
 {

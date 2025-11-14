@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Middleware.StaticContent;
 using SDK;
+using Server.DefaultMiddlewares;
 using Server.RequestReader;
 
 namespace Server;
@@ -9,18 +11,26 @@ namespace Server;
 public class Worker : BackgroundService
 {
     private readonly WebServerOptions _options;
+    private readonly IRequestReaderFactory _requestReaderFactory;
+    private readonly IResponseWriterFactory _responseWriterFactory;
     private readonly ILogger<Worker> _logger;
-    private readonly ILoggerFactory _loggerFactory;
 
-    public Worker(WebServerOptions options, ILogger<Worker> logger, ILoggerFactory loggerFactory)
+    private ICallable _firstMiddlewares = new NullCallable();
+
+    public Worker(WebServerOptions options, IRequestReaderFactory requestReaderFactory,
+        IResponseWriterFactory responseWriterFactory, ILogger<Worker> logger, ILoggerFactory loggerFactory)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _requestReaderFactory = requestReaderFactory;
+        _responseWriterFactory = responseWriterFactory;
         _logger = logger;
-        _loggerFactory = loggerFactory;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        AddMiddlewares(new NotFoundMiddleware());
+        AddMiddlewares(new StaticContentMiddleware());
+        
         var endPoint = new IPEndPoint(
             string.IsNullOrEmpty(_options.IPAddress) ? IPAddress.Any : IPAddress.Parse(_options.IPAddress),
             _options.Port
@@ -70,23 +80,35 @@ public class Worker : BackgroundService
     private async Task HandleNewClientConnectionAsync(Socket socket, CancellationToken stoppingToken)
     {
         var cancellationTokenSource = new CancellationTokenSource(3000);
-        var requestReader = new DefaultRequestReader(_loggerFactory.CreateLogger<DefaultRequestReader>(), socket);
+        var requestReader = _requestReaderFactory.Create(socket);
+        
         // read request from socket
         var request = await requestReader.ReadRequestAsync(CancellationTokenSource
             .CreateLinkedTokenSource(stoppingToken, cancellationTokenSource.Token).Token);
+        
         // create response
+        var response = new WResponse()
+        {
+        };
+        
         // handle request
+        var invokeCancellationTokenSource = new CancellationTokenSource(15000);
+        await InvokeMiddlewaresAsync(new MiddlewareContext() { Request = request, Response = response },
+            CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, invokeCancellationTokenSource.Token).Token);
+        
         // send back response
-        await SendResponseAsync(socket);
+        var responseWriter = _responseWriterFactory.Create(socket);
+        await responseWriter.SendResponseAsync(response);
         socket.Close();
     }
-    
-    private static async Task SendResponseAsync(Socket socket)
-    {
-        var stream = new NetworkStream(socket);
-        var streamWriter = new StreamWriter(stream);
 
-        await streamWriter.WriteLineAsync("HTTP/1.1 200 OK");
-        await streamWriter.FlushAsync();
+    private async Task InvokeMiddlewaresAsync(MiddlewareContext context, CancellationToken cancellationToken)
+    {
+        await _firstMiddlewares.InvokeAsync(context, cancellationToken);
+    }
+
+    private void AddMiddlewares(IMiddleware middleware)
+    {
+        _firstMiddlewares = new Callable() { Middleware = middleware, Next = _firstMiddlewares};
     }
 }
