@@ -23,6 +23,11 @@ public class DefaultResponseWriter : IResponseWriter
         writer.NewLine = "\r\n";
         writer.AutoFlush = false;
 
+        if (response.ContentLength > 0 && response.ResponseBodyWriter is NullResponseBodyWriter)
+        {
+            _logger.LogWarning("Response has Content-Length {Length} but Null body writer", response.ContentLength);
+        }
+
         var reasonPhrase = string.IsNullOrEmpty(response.ReasonPhrase)
             ? HttpReasonPhrase.GetByCode(response.StatusCode)
             : response.ReasonPhrase;

@@ -28,8 +28,9 @@ public class Worker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Register middlewares in reverse order (last added runs last)
         AddMiddlewares(new NotFoundMiddleware());
-        AddMiddlewares(new StaticContentMiddleware());
+        AddMiddlewares(new StaticContentMiddleware(_options.WebRoot));
         
         var endPoint = new IPEndPoint(
             string.IsNullOrEmpty(_options.IPAddress) ? IPAddress.Any : IPAddress.Parse(_options.IPAddress),
@@ -72,34 +73,69 @@ public class Worker : BackgroundService
             }
         }
 
-        Task.WaitAll(clientConnections.Select(c => c.HandlerTask).ToArray(), stoppingToken);
+        try
+        {
+            await Task.WhenAll(clientConnections.Select(c => c.HandlerTask));
+        }
+        catch (OperationCanceledException)
+        {
+            // ignore during shutdown
+        }
         
         serverSocket.Close();
     }
 
     private async Task HandleNewClientConnectionAsync(Socket socket, CancellationToken stoppingToken)
     {
-        var cancellationTokenSource = new CancellationTokenSource(3000);
-        var requestReader = _requestReaderFactory.Create(socket);
-        
-        // read request from socket
-        var request = await requestReader.ReadRequestAsync(CancellationTokenSource
-            .CreateLinkedTokenSource(stoppingToken, cancellationTokenSource.Token).Token);
-        
-        // create response
-        var response = new WResponse()
+        try
         {
-        };
-        
-        // handle request
-        var invokeCancellationTokenSource = new CancellationTokenSource(15000);
-        await InvokeMiddlewaresAsync(new MiddlewareContext() { Request = request, Response = response },
-            CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, invokeCancellationTokenSource.Token).Token);
-        
-        // send back response
-        var responseWriter = _responseWriterFactory.Create(socket);
-        await responseWriter.SendResponseAsync(response);
-        socket.Close();
+            using var readTimeoutCts = new CancellationTokenSource(3000);
+            var requestReader = _requestReaderFactory.Create(socket);
+
+            // read request from socket
+            var linkedReadCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, readTimeoutCts.Token);
+            var request = await requestReader.ReadRequestAsync(linkedReadCts.Token);
+
+            // create response
+            var response = new WResponse();
+
+            // handle request
+            using var invokeTimeoutCts = new CancellationTokenSource(15000);
+            var linkedInvokeCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, invokeTimeoutCts.Token);
+            await InvokeMiddlewaresAsync(new MiddlewareContext { Request = request, Response = response }, linkedInvokeCts.Token);
+
+            // send back response
+            var responseWriter = _responseWriterFactory.Create(socket);
+            await responseWriter.SendResponseAsync(response);
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogDebug("Request handling canceled (timeout or shutdown)");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error while handling client connection");
+            try
+            {
+                var responseWriter = _responseWriterFactory.Create(socket);
+                var err = new WResponse
+                {
+                    StatusCode = HttpResponseCode.BadRequest,
+                    ContentLength = 0,
+                    ContentType = "text/plain"
+                };
+                await responseWriter.SendResponseAsync(err);
+            }
+            catch
+            {
+                // ignore secondary failures
+            }
+        }
+        finally
+        {
+            try { socket.Shutdown(SocketShutdown.Both); } catch { /* ignore */ }
+            try { socket.Close(); } catch { /* ignore */ }
+        }
     }
 
     private async Task InvokeMiddlewaresAsync(MiddlewareContext context, CancellationToken cancellationToken)

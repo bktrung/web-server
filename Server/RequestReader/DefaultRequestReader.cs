@@ -17,13 +17,27 @@ public class DefaultRequestReader : IRequestReader
     
     public async Task<WRequest> ReadRequestAsync(CancellationToken cancellationToken)
     {
-        var stream = new NetworkStream(_socket);
-        var reader = new StreamReader(stream, Encoding.ASCII);
+        // Do not take ownership of the socket stream; Worker disposes the socket.
+        await using var stream = new NetworkStream(_socket, ownsSocket: false);
+        using var reader = new StreamReader(stream, Encoding.ASCII, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
 
         var requestBuilder = new WRequestBuilder();
 
-        var requestLineString = await reader.ReadLineAsync(cancellationToken);
-        _logger.LogInformation(requestLineString);
+        string? requestLineString;
+        try
+        {
+            requestLineString = await reader.ReadLineAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to read request line");
+            return requestBuilder.Build();
+        }
+        if (!string.IsNullOrEmpty(requestLineString)) _logger.LogInformation(requestLineString);
 
         if (string.IsNullOrEmpty(requestLineString) ||
             !RequestLineParser.TryParse(requestLineString, out var requestLine) ||
@@ -33,13 +47,23 @@ public class DefaultRequestReader : IRequestReader
         requestBuilder.Url = requestLine.Url;
         requestBuilder.HttpVersion = requestLine.Version;
         
-        var headerLine = await reader.ReadLineAsync(cancellationToken);
+        // Basic header safety limits
+        const int maxHeaderLines = 100;
+        int headerCount = 0;
+        string? headerLine = await reader.ReadLineAsync(cancellationToken);
         while (!string.IsNullOrEmpty(headerLine))
         {
             _logger.LogInformation(headerLine);
             if (HeaderLine.TryParse(headerLine, out var header))
             {
                 requestBuilder.AddHeader(header!);
+            }
+
+            headerCount++;
+            if (headerCount >= maxHeaderLines)
+            {
+                _logger.LogWarning("Header limit reached: {Count}", headerCount);
+                break;
             }
 
             headerLine = await reader.ReadLineAsync(cancellationToken);
